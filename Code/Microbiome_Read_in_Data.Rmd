@@ -1,0 +1,90 @@
+---
+title: "Microbiome_Read_In_Data"
+author: "MD"
+date: "`r Sys.Date()`"
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+library(tidyverse)
+library(phyloseq)
+```
+
+
+```{r}
+FUN <- read.csv("../Data/ITS2_TestAlignment.csv")
+BAC <- read.csv("../Data/V4V5_weak_TestAlignment.csv")
+rownames(FUN) <- FUN$OTU
+rownames(BAC) <- BAC$OTU
+FUN <- dplyr::select(FUN, Kingdom:length(colnames(FUN)))
+BAC <- dplyr::select(BAC, Kingdom:length(colnames(BAC)))
+Sample_Data <- read.csv("../Data/IMR_Metadata.csv")
+Sample_Data$IMR_Sample <- as.factor(Sample_Data$IMR_Sample)
+rownames(Sample_Data)<- Sample_Data$IMR_Sample
+```
+
+```{r}
+FUN$Kingdom <- gsub("k__","",FUN$Kingdom)
+FUN$Phylum <- gsub("p__","",FUN$Phylum)
+FUN$Class <- gsub("c__","", FUN$Class)
+FUN$Order <- gsub("o__","", FUN$Order)
+FUN$Family <- gsub("f__", "", FUN$Family)
+FUN$Genus <-gsub("g__","",FUN$Genus)
+FUN$Species <- gsub("s__","", FUN$Species)
+```
+
+```{r}
+BAC$Species <- ifelse(BAC$Species != "NA", paste(BAC$Genus, BAC$Species, sep = "_"),NA)
+FUN$Species <- ifelse(FUN$Species != "NA", paste(FUN$Genus, FUN$Species, sep = "_"),NA)
+```
+
+```{r}
+FUN_OTU<- FUN[,8:length(colnames(FUN))]
+FUN_TAX <- FUN[,1:7]
+BAC_OTU<- BAC[,8:length(colnames(BAC))]
+BAC_TAX <- BAC[,1:7]
+```
+
+```{r}
+BAC_OTU <- BAC_OTU[rowSums(BAC_OTU)>1,]
+FUN_OTU <- FUN_OTU[rowSums(FUN_OTU)>1,]
+BAC_OTU <- BAC_OTU[,colSums(BAC_OTU)>1000]
+FUN_OTU <- FUN_OTU[,colSums(FUN_OTU)>1000]
+colSums(FUN_OTU)
+colSums(BAC_OTU)
+```
+
+```{r}
+BAC_OTU_MAT <- as.matrix(BAC_OTU)
+FUN_OTU_MAT <- as.matrix(FUN_OTU)
+BAC_TAX_MAT <- as.matrix(BAC_TAX)
+FUN_TAX_MAT <- as.matrix(FUN_TAX)
+```
+
+
+```{r}
+BAC_otu_table <- otu_table(BAC_OTU_MAT, taxa_are_rows = T)
+FUN_otu_table <- otu_table(FUN_OTU_MAT, taxa_are_rows = T)
+BAC_tax_table <- tax_table(BAC_TAX_MAT)
+FUN_tax_table <- tax_table(FUN_TAX_MAT)
+Samples <- sample_data(Sample_Data)
+```
+
+
+```{r}
+P.bac.count <- phyloseq(BAC_otu_table, BAC_tax_table, Samples) %>% 
+  subset_samples(., IMR_Sample != "MMD297")
+P.fun.count <- phyloseq(FUN_otu_table, FUN_tax_table, Samples)
+P.bac.rel <- transform_sample_counts(P.bac.count, function(x) x / sum(x))
+P.fun.rel <- transform_sample_counts(P.fun.count, function(x) x / sum(x))
+```
+
+```{r}
+saveRDS(P.bac.count,"../Data/P.bac.count.RDS")
+saveRDS(P.fun.count,"../Data/P.fun.count.RDS")
+saveRDS(P.bac.rel,"../Data/P.bac.rel.RDS")
+saveRDS(P.fun.rel,"../Data/P.fun.rel.RDS")
+```
+

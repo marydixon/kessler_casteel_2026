@@ -1,0 +1,244 @@
+---
+title: "network"
+author: "MD"
+date: "`r Sys.Date()`"
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+install packages load libraries and load data
+```{r}
+library(chorddiag)
+library(file2meco)  
+library(microeco) 
+library(igraph)
+library(rgexf)
+library(RColorBrewer)
+library(phyloseq)
+
+```
+
+
+
+## Bacteria 
+
+### Manage data 
+```{r, message = F}
+P.bac.count <- readRDS("../Data/P.bac.count.RDS")
+
+
+
+rank <- 'Species'
+P.glom <- tax_glom(P.bac.count, taxrank=rank)
+tax_table(P.glom) <- tax_table(P.glom)[,1:7]
+taxa_names(P.glom) <- tax_table(P.glom)[,'Species']
+
+dataset <- phyloseq2meco(P.glom)
+dataset
+
+dataset$tidy_dataset()
+dataset$sample_sums() %>% range
+dataset$cal_abund()
+dataset$save_abund(dirpath = "taxa_abund")
+```
+
+
+```{r, message = F}
+year1 <- clone(dataset)
+year1$sample_table <- subset(year1$sample_table, Soil_Treatment == "1st_year_succ")
+year1$tidy_dataset()
+year1
+
+year3 <- clone(dataset)
+year3$sample_table <- subset(year3$sample_table, Soil_Treatment == "3rd_year_ag")
+year3$tidy_dataset()
+year3
+
+year6 <- clone(dataset)
+year6$sample_table <- subset(year6$sample_table, Soil_Treatment == "6th_year_succ")
+year6$tidy_dataset()
+year6
+
+
+sterile <- clone(dataset)
+sterile$sample_table <- subset(sterile$sample_table, Soil_Treatment == "Sterile")
+sterile$tidy_dataset()
+sterile
+
+```
+
+
+
+### Generate network for whole dataset
+
+
+```{r, message = F}
+n1 <- trans_network$new(dataset = year1, cor_method = "spearman", filter_thres = 0.001)
+n1$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n1$cal_sum_links(taxa_level = "Phylum")
+n1$cal_module(method = "cluster_fast_greedy")
+n1$save_network(filepath = "../data/bac.year1.gexf")
+```
+
+```{r, message = F}
+n3 <- trans_network$new(dataset = year3, cor_method = "spearman", filter_thres = 0.001)
+n3$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n3$cal_sum_links(taxa_level = "Phylum")
+n3$cal_module(method = "cluster_fast_greedy")
+n3$save_network(filepath = "../data/bac.year3.gexf")
+```
+
+```{r, message = F}
+n6 <- trans_network$new(dataset = year6, cor_method = "spearman", filter_thres = 0.001)
+n6$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n6$cal_sum_links(taxa_level = "Phylum")
+n6$cal_module(method = "cluster_fast_greedy")
+n6$save_network(filepath = "../data/bac.year6.gexf")
+```
+
+```{r, message = F}
+ns <- trans_network$new(dataset = sterile, cor_method = "spearman", filter_thres = 0.001)
+ns$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+ns$cal_sum_links(taxa_level = "Phylum")
+ns$cal_module(method = "cluster_fast_greedy")
+ns$save_network(filepath = "../data/bac.yearsterile.gexf")
+```
+
+
+### Generate chord diagrams  
+
+1st year successions
+
+```{r message = F, out.width="50%"}
+n1$cal_sum_links(taxa_level = "Phylum")
+p1<-n1$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p1
+```
+
+3rd year ag
+```{r message = F, out.width="50%"}
+n3$cal_sum_links(taxa_level = "Phylum")
+p3<-n3$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p3
+```
+
+6th year succession
+```{r message = F, out.width="50%"}
+n6$cal_sum_links(taxa_level = "Phylum")
+p6<-n6$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p6
+```
+
+Sterile 
+
+```{r message = F, out.width="50%"}
+ns$cal_sum_links(taxa_level = "Phylum")
+ps<-ns$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));ps
+
+
+```
+
+
+
+## Fungi 
+
+### Manage data 
+```{r, message = F}
+P.fun.count <- readRDS("../Data/P.fun.count.RDS")
+
+
+
+rank <- 'Species'
+P.glom <- tax_glom(P.fun.count, taxrank=rank)
+tax_table(P.glom) <- tax_table(P.glom)[,1:7]
+taxa_names(P.glom) <- tax_table(P.glom)[,'Species']
+
+dataset <- phyloseq2meco(P.glom)
+dataset
+
+dataset$tidy_dataset()
+dataset$sample_sums() %>% range
+dataset$cal_abund()
+dataset$save_abund(dirpath = "taxa_abund")
+```
+
+
+```{r, message = F}
+year1 <- clone(dataset)
+year1$sample_table <- subset(year1$sample_table, Soil_Treatment == "1st_year_succ")
+year1$tidy_dataset()
+year1
+
+year3 <- clone(dataset)
+year3$sample_table <- subset(year3$sample_table, Soil_Treatment == "3rd_year_ag")
+year3$tidy_dataset()
+year3
+
+year6 <- clone(dataset)
+year6$sample_table <- subset(year6$sample_table, Soil_Treatment == "6th_year_succ")
+year6$tidy_dataset()
+year6
+
+
+sterile <- clone(dataset)
+sterile$sample_table <- subset(sterile$sample_table, Soil_Treatment == "Sterile")
+sterile$tidy_dataset()
+sterile
+
+```
+
+
+
+### Generate network for whole dataset
+
+
+```{r, message = F}
+n1 <- trans_network$new(dataset = year1, cor_method = "spearman", filter_thres = 0.001)
+n1$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n1$cal_sum_links(taxa_level = "Phylum")
+n1$cal_module(method = "cluster_fast_greedy")
+n1$save_network(filepath = "../data/fun.year1.gexf")
+```
+
+```{r, message = F}
+n3 <- trans_network$new(dataset = year3, cor_method = "spearman", filter_thres = 0.001)
+n3$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n3$cal_sum_links(taxa_level = "Phylum")
+n3$cal_module(method = "cluster_fast_greedy")
+n3$save_network(filepath = "../data/fun.year3.gexf")
+```
+
+```{r, message = F}
+n6 <- trans_network$new(dataset = year6, cor_method = "spearman", filter_thres = 0.001)
+n6$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n6$cal_sum_links(taxa_level = "Phylum")
+n6$cal_module(method = "cluster_fast_greedy")
+n6$save_network(filepath = "../data/fun.year6.gexf")
+```
+
+```{r, message = F}
+ns <- trans_network$new(dataset = sterile, cor_method = "spearman", filter_thres = 0.001)
+#ns$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+#Cannot calculate network as all correlation coefficients larger than COR_cut parameter are not significant under the 0.01 p threshold
+
+```
+
+
+### Generate chord diagrams  
+
+1st year successions
+
+```{r message = F, out.width="50%"}
+n1$cal_sum_links(taxa_level = "Order")
+p1<-n1$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p1
+```
+
+3rd year ag
+```{r message = F, out.width="50%"}
+n3$cal_sum_links(taxa_level = "Order")
+p3<-n3$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p3
+```
+
+6th year succession
+```{r message = F, out.width="50%"}
+n6$cal_sum_links(taxa_level = "Species")
+p6<-n6$plot_sum_links(plot_pos = TRUE, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p6
+```

@@ -1,0 +1,2702 @@
+---
+title: "Kessler-Casteel Collaboration: Amplicon Analysis"
+subtitle: "Exploratory Analysis"
+author: "MD"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+editor_options: 
+  markdown: 
+    wrap: 72
+  chunk_output_type: console
+---
+
+# Overview
+
+This file contains all complied Rmds for the initial exploratory analysis for the Kessler-Casteel collaboration in 2026. Personnel include Andre Kessler and his student Juan Pablo Jordan Davalos as well as Clare Casteel and her postdoc Mary Dixon.  
+
+Code can be retrived from [github](https://github.com/marydixon/kessler_casteel_2026).
+
+## Project description
+
+These data are from the 2026 collaboration between the Kessler lab and
+the Casteel lab. Briefly, maize seeds were treated with
+pesticides/fungicides:
+
+- diamide
+- fungicide
+- D+F
+- NN+F
+- untreated control\
+
+These seeds were germinated and subsequently grown in sterile potting
+soil. The soil was amended with a microbiome soil slurry:
+
+- 1st year succ (Soil origin A4)
+- 3rd year ag (Soil origin B3)
+- 6th year succ (Soil origin B2)
+- sterile control (Soil origin Autoclave)
+
+## Sequencing overview
+ 
+### PCR
+
+Three replicates were selected for sequencing based on DNA concentration
+(\>2 ng/uL; avg concentration = 17.92 ng/uL) and quality for A260/A280 (
+\~1.8, avg A260/A280 = 1.82) and A260/A230 (\~2, avg A260/A230 = 1.42).
+DNA was cleaned used the NEB monarch kit, following manufacturer's
+instructions but adding an extra ethanol step. Samples were sent to the
+[IMR](https://imr.bio/index.html) for 16S (*primers: 515FB =
+GTGYCAGCMGCCGCGGTAA, 926R = CCGYCAATTYMTTTRAGTTT*) and ITS sequencing
+(*primers: ITS86(F) = GTGAATCATCGAATCTTTGAA, ITS4(R) =
+TCCTCCGCTTATTGATATGC*).\
+
+### Bioinformatics
+
+We recieved fastq files from the IMR and conducted proprocessing of
+these files in Linux and R. Briefly, these files were processed using
+the [amptk pipeline](https://amptk.readthedocs.io/en/latest/), in which
+the reference database for 16S and ITS were downloaded. Chimeras were
+removed, reads were denoised, and aligned.
+
+For **fungi**, there were 10,517,508 total reads with 10,363,969 passing
+filtering and trimming (\<100 bp) and were mapped to OTUs. There were a
+final 2,471 aligned OTUs for fungi.
+
+**Fungi Preprocessing steps**
+
+1.  *Trimming*: Dropping reads less than 100 bp and setting lossless
+    trimming to 300 bp. 10,483,801 reads remain.
+
+2.  *Quality filtering*: Expected error \< 1 10,423,527 reads passed
+    (60,274 removed)
+
+3.  *De-replication* (remove duplicate reads): 323,419 reads passed
+
+4.  *Clustering and denoising*: Chimeras removed. 6,257 denoised
+    sequences
+
+5.  *Mapping Reads to ASVs and Building OTU table*: 10,383,130 reads
+    mapped to ASVs (99%)
+
+6.  *Clustering*: Clustered denoised sequences into biological OTUs at
+    97%. 3,797 OTUs generated
+
+7.  *Mapping Reads:* Mapped to OTUs and Building OTU table. 10,363,969
+    reads mapped to OTUs (99%)
+
+8.  *Lulu*: Run lulu algorithm (pairwise percent identity between OTUs
+    and VSEARCH at 84% identity) Merged 679 OTUs and output has **3118
+    OTUs**
+
+------------------------------------------------------------------------
+
+For bacteria, there were 4,820,621 total reads with 4,378,907 passing
+filtering and trimming (\<100 bp) and were mapped to OTUs. There were a
+final 4,880 aligned OTUs for bacteria.
+
+**Bacteria Preprocessing steps**
+
+1.  *Trimming*: Dropping reads less than 100 bp and setting lossless
+    trimming to 300 bp. 4,829,495 reads remain.
+
+2.  *Quality filtering*: Expected error \< 1 4,796,297 reads passed
+    (33,198 removed)
+
+3.  *De-replication* (remove duplicate reads): 957,750 reads passed
+
+4.  *Clustering and denoising*: Chimeras removed. 25,126 denoised
+    sequences
+
+5.  *Mapping Reads to ASVs and Building OTU table*: 4,533,804 reads
+    mapped to ASVs (94%)
+
+6.  *Clustering*: Clustered denoised sequences into biological OTUs at
+    97%. 6,759 OTUs generated
+
+7.  *Mapping Reads:* Mapped to OTUs and Building OTU table. 4,387,507
+    reads mapped to OTUs (91%)
+
+8.  *Lulu*: Run lulu algorithm (pairwise percent identity between OTUs
+    and VSEARCH at 84% identity) Merged 1771 OTUs and output has **4988
+    OTUs**
+
+# Libraries and data used
+
+First, we load our relevant libraries.
+
+```{r, results = 'hide',warning=FALSE, message = FALSE}
+library(phyloseq) # v 1.54.2; Used to manage phyloseq objects
+library(tidyverse) # v 2.0.0; Includes ggplot2, dplyr, allows pipe operator
+library(vegan) # v 2.7.5; For ecological data analysis
+library(pairwiseAdonis) # v 0.4.1; For pairwise adonis function 
+library(agricolae) # v 1.3.7; For HSD.test function 
+library(emmeans) # v 2.0.3; For emmeans function
+library(microbiomeMarker) # v 1.13.2; Runs a wald test for differential abundance 
+library(cowplot) # v 1.2.0; for plot_grid
+library(chorddiag) # v 0.1.3; to make chord diagram
+library(file2meco)  # v 0.9.1; file conversion necessary for network analysis
+library(microeco) # v 2.2.0; generates network files
+library(igraph) # v 2.3.2; for visualizing networks
+library(rgexf) # v 0.16.3 creates gexf file for gephi
+```
+
+Then, we read in our data. For this analysis, we will use relative
+abundance and count data. We use read in the phyloseq objects.
+
+```{r}
+P.bac.rel <- readRDS("../Data/P.bac.rel.RDS")
+P.fun.rel <- readRDS("../Data/P.fun.rel.RDS")
+P.bac.count <- readRDS("../Data/P.bac.count.RDS")
+P.fun.count <- readRDS("../Data/P.fun.count.RDS")
+
+P.bac.rel.ns <- subset_samples(P.bac.rel, Soil_Treatment !="Sterile")
+P.fun.rel.ns <- subset_samples(P.fun.rel, Soil_Treatment !="Sterile")
+P.bac.count.ns <- subset_samples(P.bac.count, Soil_Treatment !="Sterile")
+P.fun.count.ns <- subset_samples(P.fun.count, Soil_Treatment !="Sterile")
+
+par(mfrow=c(2,2)) # for plot function. allows 2x2 plane of plots in one window.
+```
+
+# Ordination
+
+Here, we will ordinate our data to get a general idea about patterns
+emerging.
+
+## Fungi(whole dataset)
+
+### PCoA
+
+Generate df
+
+```{r, warning = F}
+d <- data.frame(sample_data(P.fun.rel))
+
+data <- data.frame(t(otu_table(P.fun.rel)))
+data <- decostand(data, method='hellinger')
+dist <- vegdist(data, method='bray')
+
+pcoa_results <- cmdscale(dist, k = 2, eig = TRUE, add = TRUE) 
+pcoa_positions <- as_tibble(pcoa_results$points)
+colnames(pcoa_positions) <- c("PCoA1", "PCoA2") 
+points <- scores(pcoa_results)
+points<- as.data.frame(points)
+colnames(points) <- c("PCoA1", "PCoA2") 
+points$IMR_Sample <- rownames(points)
+
+eigenvalues <- pcoa_results$eig
+percent_explained_PC1 <- round(100 * eigenvalues[1] / sum(eigenvalues), 1)
+percent_explained_PC2 <- round(100 * eigenvalues[2] / sum(eigenvalues), 1)
+
+pcoa_data <- dplyr::inner_join(points,d, by = "IMR_Sample")
+```
+
+Generate Ordination This is a PCoA. It shows some distinct clustering by
+the Soil Treatment.
+
+```{r, warning = F,out.width = "100%"}
+pcoa_fun <- ggplot(data = pcoa_data, aes(x=PCoA1,y=PCoA2, fill=Soil_Treatment, shape=Seed_Treatment)) +
+  scale_shape_manual(values=c(21,22,23,24,25)) +
+  geom_point(size=6,color='black') +
+  stat_ellipse(aes(group= Soil_Treatment, color= Soil_Treatment), type='t', level=0.95) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4'))+
+  scale_color_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4'))+
+  guides(fill = guide_legend(override.aes=list(shape = rep(21)))) +  
+  labs(x = paste("PCoA 1 (", percent_explained_PC1, "%)", sep = ""),
+  y = paste("PCoA 2 (", percent_explained_PC2, "%)", sep = "")) +
+  theme_classic()+
+  ggtitle("PCoA: Fungi");pcoa_fun
+ggsave(filename = "../output/pcoa.fun.svg", plot = pcoa_fun,  width = 10, height = 8, device = "svg")
+```
+
+Facet wrap for each soil trt
+```{r, warning = F,out.width = "100%"}
+pcoa_fun_facet <- ggplot(data = pcoa_data, aes(x=PCoA1,y=PCoA2, fill=Seed_Treatment, shape=Seed_Treatment)) +
+  scale_shape_manual(values=c(21,22,23,24,25)) +
+  geom_point(size=6,color='black') +
+  stat_ellipse(aes(group= Seed_Treatment, color= Seed_Treatment), type='t', level=0.95) +
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  scale_color_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  guides(fill = guide_legend(override.aes=list(shape = rep(21)))) +  
+  labs(x = paste("PCoA 1 (", percent_explained_PC1, "%)", sep = ""),
+  y = paste("PCoA 2 (", percent_explained_PC2, "%)", sep = "")) +
+  theme_classic()+
+  facet_wrap(~Soil_Treatment, scales = "free")+
+  ggtitle("PCoA: Fungi");pcoa_fun_facet
+ggsave(filename = "../output/pcoa.bac.facet.svg", plot = pcoa_fun,  width = 10, height = 8, device = "svg")
+```
+
+### PERMANOVA
+
+This is a permutational analysis of variance.
+
+```{r}
+adonis2(dist ~  Seed_Treatment*Soil_Treatment, data=d, perm=999, by = "terms")
+```
+
+It looks like all factors and the interaction show significance,
+indicating effects on fungal community composition.
+
+```{r}
+pairwise.adonis(dist,factors=d$Seed_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+Although the PERMANOVA showed significance for this factor, the pairwise
+adonis does not.
+
+```{r}
+pairwise.adonis(dist,factors=d$Soil_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+All soil treatments treatments differ from one another
+
+
+## Fungi (partialled out sterility)
+
+### PCoA
+
+Generate df
+
+```{r, warning = F}
+d <- data.frame(sample_data(P.fun.rel.ns))
+
+data <- data.frame(t(otu_table(P.fun.rel.ns)))
+data <- decostand(data, method='hellinger')
+dist <- vegdist(data, method='bray')
+
+pcoa_results <- cmdscale(dist, k = 2, eig = TRUE, add = TRUE) 
+pcoa_positions <- as_tibble(pcoa_results$points)
+colnames(pcoa_positions) <- c("PCoA1", "PCoA2") 
+points <- scores(pcoa_results)
+points<- as.data.frame(points)
+colnames(points) <- c("PCoA1", "PCoA2") 
+points$IMR_Sample <- rownames(points)
+
+eigenvalues <- pcoa_results$eig
+percent_explained_PC1 <- round(100 * eigenvalues[1] / sum(eigenvalues), 1)
+percent_explained_PC2 <- round(100 * eigenvalues[2] / sum(eigenvalues), 1)
+
+pcoa_data <- dplyr::inner_join(points,d, by = "IMR_Sample")
+```
+
+Generate Ordination This is a PCoA. It shows some distinct clustering by
+the Soil Treatment.
+
+```{r, warning = F,out.width = "100%"}
+pcoa_fun <- ggplot(data = pcoa_data, aes(x=PCoA1,y=PCoA2, fill=Soil_Treatment, shape=Seed_Treatment)) +
+  scale_shape_manual(values=c(21,22,23,24,25)) +
+  geom_point(size=6,color='black') +
+  stat_ellipse(aes(group= Soil_Treatment, color= Soil_Treatment), type='t', level=0.95) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4'))+
+  scale_color_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4'))+
+  guides(fill = guide_legend(override.aes=list(shape = rep(21)))) +  
+  labs(x = paste("PCoA 1 (", percent_explained_PC1, "%)", sep = ""),
+  y = paste("PCoA 2 (", percent_explained_PC2, "%)", sep = "")) +
+  theme_classic()+
+  labs(title = "PCoA: Fungi", subtitle = "Sterile Soil Partialled Out");pcoa_fun
+ggsave(filename = "../output/pcoa.fun.svg", plot = pcoa_fun,  width = 10, height = 8, device = "svg")
+```
+
+### PERMANOVA
+
+This is a permutational analysis of variance.
+
+```{r}
+adonis2(dist ~  Seed_Treatment*Soil_Treatment, data=d, perm=999, by = "terms")
+```
+
+It looks like all factors and the interaction show significance,
+indicating effects on fungal community composition.
+
+```{r}
+pairwise.adonis(dist,factors=d$Seed_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+D+F versus untreated shows significance
+
+```{r}
+pairwise.adonis(dist,factors=d$Soil_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+All soil treatments treatments differ from one another
+
+
+## Bacteria (full df)
+
+### PCoA
+
+Generate df
+
+```{r, warning = F}
+d <- data.frame(sample_data(P.bac.rel))
+
+data <- data.frame(t(otu_table(P.bac.rel)))
+data <- decostand(data, method='hellinger')
+dist <- vegdist(data, method='bray')
+
+pcoa_results <- cmdscale(dist, k = 2, eig = TRUE, add = TRUE) 
+pcoa_positions <- as_tibble(pcoa_results$points)
+colnames(pcoa_positions) <- c("PCoA1", "PCoA2") 
+points <- scores(pcoa_results)
+points<- as.data.frame(points)
+colnames(points) <- c("PCoA1", "PCoA2") 
+points$IMR_Sample <- rownames(points)
+
+eigenvalues <- pcoa_results$eig
+percent_explained_PC1 <- round(100 * eigenvalues[1] / sum(eigenvalues), 1)
+percent_explained_PC2 <- round(100 * eigenvalues[2] / sum(eigenvalues), 1)
+
+pcoa_data <- dplyr::inner_join(points,d, by = "IMR_Sample")
+```
+
+ Generate Ordination 
+
+This is a PCoA. It shows some distinct clustering
+by the Soil Treatment.
+
+```{r, warning = F,out.width = "100%"}
+pcoa_bac <- ggplot(data = pcoa_data, aes(x=PCoA1,y=PCoA2, fill=Soil_Treatment, shape=Seed_Treatment)) +
+  scale_shape_manual(values=c(21,22,23,24,25)) +
+  geom_point(size=6,color='black') +
+  stat_ellipse(aes(group= Soil_Treatment, color= Soil_Treatment), type='t', level=0.95) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4'))+
+  scale_color_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4'))+
+  guides(fill = guide_legend(override.aes=list(shape = rep(21)))) +  
+  labs(x = paste("PCoA 1 (", percent_explained_PC1, "%)", sep = ""),
+  y = paste("PCoA 2 (", percent_explained_PC2, "%)", sep = "")) +
+  theme_classic()+
+  ggtitle("PCoA: Bacteria");pcoa_bac
+ggsave(filename = "../output/pcoa.bac.svg", plot = pcoa_fun,  width = 10, height = 8, device = "svg")
+```
+
+Facet wrap for each soil trt
+```{r, warning = F,out.width = "100%"}
+pcoa_bac <- ggplot(data = pcoa_data, aes(x=PCoA1,y=PCoA2, fill=Seed_Treatment, shape=Seed_Treatment)) +
+  scale_shape_manual(values=c(21,22,23,24,25)) +
+  geom_point(size=6,color='black') +
+  stat_ellipse(aes(group= Seed_Treatment, color= Seed_Treatment), type='t', level=0.95) +
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  scale_color_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  guides(fill = guide_legend(override.aes=list(shape = rep(21)))) +  
+  labs(x = paste("PCoA 1 (", percent_explained_PC1, "%)", sep = ""),
+  y = paste("PCoA 2 (", percent_explained_PC2, "%)", sep = "")) +
+  theme_classic()+
+  facet_wrap(~Soil_Treatment, scales = "free")+
+  ggtitle("PCoA: Bacteria");pcoa_bac
+ggsave(filename = "../output/pcoa.bac.facet.svg", plot = pcoa_fun,  width = 10, height = 8, device = "svg")
+```
+
+### PERMANOVA
+
+This is a permutational analysis of variance.
+
+```{r}
+adonis2(dist ~  Seed_Treatment*Soil_Treatment, data=d, perm=999, by = "terms")
+```
+
+It looks like all factors and the interaction show significance,
+indicating effects on fungal community composition.
+
+```{r}
+pairwise.adonis(dist,factors=d$Seed_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+Although the PERMANOVA showed significance for this factor, the pairwise
+adonis does not.
+
+```{r}
+pairwise.adonis(dist,factors=d$Soil_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+All soil treatments treatments differ from one another
+
+## Bacteria (partialled out sterility)
+
+### PCoA
+
+Generate df
+
+```{r, warning = F}
+d <- data.frame(sample_data(P.bac.rel.ns))
+
+data <- data.frame(t(otu_table(P.bac.rel.ns)))
+data <- decostand(data, method='hellinger')
+dist <- vegdist(data, method='bray')
+
+pcoa_results <- cmdscale(dist, k = 2, eig = TRUE, add = TRUE) 
+pcoa_positions <- as_tibble(pcoa_results$points)
+colnames(pcoa_positions) <- c("PCoA1", "PCoA2") 
+points <- scores(pcoa_results)
+points<- as.data.frame(points)
+colnames(points) <- c("PCoA1", "PCoA2") 
+points$IMR_Sample <- rownames(points)
+
+eigenvalues <- pcoa_results$eig
+percent_explained_PC1 <- round(100 * eigenvalues[1] / sum(eigenvalues), 1)
+percent_explained_PC2 <- round(100 * eigenvalues[2] / sum(eigenvalues), 1)
+
+pcoa_data <- dplyr::inner_join(points,d, by = "IMR_Sample")
+```
+
+ Generate Ordination 
+
+This is a PCoA. It shows some distinct clustering
+by the Soil Treatment.
+
+```{r, warning = F,out.width = "100%"}
+pcoa_bac <- ggplot(data = pcoa_data, aes(x=PCoA1,y=PCoA2, fill=Soil_Treatment, shape=Seed_Treatment)) +
+  scale_shape_manual(values=c(21,22,23,24,25)) +
+  geom_point(size=6,color='black') +
+  stat_ellipse(aes(group= Soil_Treatment, color= Soil_Treatment), type='t', level=0.95) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3'))+
+  scale_color_manual(values = c("firebrick4",'chocolate','khaki3'))+
+  guides(fill = guide_legend(override.aes=list(shape = rep(21)))) +  
+  labs(x = paste("PCoA 1 (", percent_explained_PC1, "%)", sep = ""),
+  y = paste("PCoA 2 (", percent_explained_PC2, "%)", sep = "")) +
+  theme_classic()+
+  labs(title="PCoA: Bacteria", subtitle = "Sterile Soil Partialled Out");pcoa_bac
+ggsave(filename = "../output/pcoa.bac.svg", plot = pcoa_fun,  width = 10, height = 8, device = "svg")
+```
+
+
+### PERMANOVA
+
+This is a permutational analysis of variance.
+
+```{r}
+adonis2(dist ~  Seed_Treatment*Soil_Treatment, data=d, perm=999, by = "terms")
+```
+
+It looks like all factors and the interaction show significance,
+indicating effects on fungal community composition.
+
+```{r}
+pairwise.adonis(dist,factors=d$Seed_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+Although the PERMANOVA showed significance for this factor, the pairwise
+adonis does not.
+
+```{r}
+pairwise.adonis(dist,factors=d$Soil_Treatment, p.adjust.m = "fdr", perm=999)
+```
+
+All soil treatments treatments differ from one another
+
+# Alpha diversity
+
+Since there was difference when we split out the sterility level, we will subset by soil type and run individual models. 
+```{r}
+P.bac.1 <- subset_samples(P.bac.count, Soil_Treatment == "1st_year_succ")
+P.fun.1 <- subset_samples(P.fun.count, Soil_Treatment == "1st_year_succ")
+P.bac.3 <- subset_samples(P.bac.count, Soil_Treatment == "3rd_year_ag")
+P.fun.3 <- subset_samples(P.fun.count, Soil_Treatment == "3rd_year_ag")
+P.bac.6 <- subset_samples(P.bac.count, Soil_Treatment == "6th_year_succ")
+P.fun.6 <- subset_samples(P.fun.count, Soil_Treatment == "6th_year_succ")
+P.bac.s <- subset_samples(P.bac.count, Soil_Treatment == "Sterile")
+P.fun.s <- subset_samples(P.fun.count, Soil_Treatment == "Sterile")
+```
+
+For alpha diversity, analysis is sensitive to library size. We can
+rarefy to facilitate analysis. Then, we will extract the alpha diversity
+measures of interest. We are using seed "200" to initialize repeatable random sampling.
+
+## Fungi 
+
+### 1st year succ
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.fun.1), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.fun.1) >= cutoff, P.fun.1)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+anova(mod)  # Seed trt is significant
+t<- HSD.test(mod, "Seed_Treatment");t # untreated is less than most trts
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_fun1 <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -1.1, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "1st Year Succ", subtitle="Fungi") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_fun1
+```
+
+
+### 3rd year ag
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.fun.3), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.fun.3) >= cutoff, P.fun.3)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+anova(mod)  # Seed trt is significant
+t<- HSD.test(mod, "Seed_Treatment");t # untreated & NNF is less than most DF
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_fun3 <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -1, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "3rd Year Ag", subtitle="Fungi") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_fun3
+```
+
+### 6th year succ
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.fun.6), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.fun.6) >= cutoff, P.fun.6)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+anova(mod)  # not significant
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_fun6 <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -0.5, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "6th Year Succ", subtitle="Fungi") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_fun6
+```
+
+### Sterile
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.fun.s), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.fun.s) >= cutoff, P.fun.s)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+anova(mod)  # not significant
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_funs <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -0.5, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "Sterile", subtitle="Fungi") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_funs
+```
+
+
+### Agglomerate fig
+```{r}
+sha_fun <- plot_grid(sha_fun1, sha_fun3, sha_fun6, sha_funs);sha_fun
+ggsave(filename = "../output/alpha.fun.facet.svg", plot = sha_fun,  width = 10, height = 8, device = "svg")
+```
+
+
+## Bacteria 
+
+### 1st year succ
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.bac.1), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.bac.1) >= cutoff, P.bac.1)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+sDF.sub<-sDF[-2,] # this sample is an outlier with leverage. Removing it to continue analysis
+mod <- lm(value ~ Seed_Treatment, data=sDF.sub)
+
+plot(mod)
+anova(mod)  # Seed trt is significant
+t<- HSD.test(mod, "Seed_Treatment");t # untreated is less than other D+F & NNF
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_bac1 <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -1, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "1st Year Succ", subtitle="Bacteria") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_bac1
+```
+
+
+### 3rd year ag
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.bac.3), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.bac.3) >= cutoff, P.bac.3)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+anova(mod)  # Seed trt is significant
+t<- HSD.test(mod, "Seed_Treatment");t # NNF is less than  DF
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_bac3 <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -0.5, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "3rd Year Ag", subtitle="Bacteria") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_bac3
+```
+
+### 6th year succ
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.bac.6), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.bac.6) >= cutoff, P.bac.6)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+anova(mod)  # not significant
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_bac6 <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -1, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "6th Year Succ", subtitle="Bacteria") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_bac6
+```
+
+### Sterile
+
+Generate df
+
+```{r, message = F, warning = F, out.width="25%"}
+cutoff <- quantile(sample_sums(P.bac.s), 0.1); cutoff
+P.soils <- prune_samples(sample_sums(P.bac.s) >= cutoff, P.bac.s)
+P.rare <- rarefy_even_depth(P.soils, rngseed = 200)
+gDF.rare <- (plot_richness(P.rare, x='IMR_Sample', measures=c('Observed', 'Shannon')))$data
+
+sDF <- gDF.rare[gDF.rare$variable == 'Shannon',]
+mod <- lm(value ~ Seed_Treatment, data=sDF)
+plot(mod)
+anova(mod)  
+t<- HSD.test(mod, "Seed_Treatment");t # untreated is less than fungicide
+
+df <- as.data.frame(emmeans(mod, ~ Seed_Treatment))
+res <- emmeans(mod, list(pairwise ~ Seed_Treatment), adjust = "fdr")
+groups <- data.frame(multcomp::cld(res[[1]], adjust='fdr', Letters=c("abcdefghijklmnopqrstuvwxy"), decreasing=T)) %>% 
+  select(., Seed_Treatment, .group)
+
+df.all <- inner_join(df,groups, by = c('Seed_Treatment'))
+
+names(df.all)[names(df.all) == '.group'] <- 'letters'
+df.all$letters <- gsub(' ','',df.all$letters)
+```
+
+Generate fig
+```{r, message = F, warning = F, out.width="50%"}
+plot(res[[1]], horizontal=T)
+
+sha_bacs <- ggplot(data = df.all, aes(Seed_Treatment, emmean, fill = Seed_Treatment)) +
+  geom_col(position = "dodge") +
+  geom_errorbar(width=0.3, alpha=0.9, linewidth=1, aes(ymin=emmean-SE, ymax=emmean+SE),position=position_dodge(0.9)) +
+  geom_text(aes(label = letters),position=position_dodge(0.9), vjust = -1.1, hjust = -0.2, size = 5)+
+  scale_fill_manual(values = c("#17e6b9",'#17abe6','#1744e6','#17e62c', "#e6b917"))+
+  labs(y = "Shannon's Diversity", title = "Sterile", subtitle="Bacteria") + 
+  theme_classic()+
+  theme(legend.position = "none", 
+        axis.title = element_text(size = 12, color = "black"),
+        axis.title.x = element_blank(),
+        axis.text = element_text(size = 12, color = "black"));sha_bacs
+```
+
+
+### Agglomerate fig
+```{r}
+sha_bac <- plot_grid(sha_bac1, sha_bac3, sha_bac6, sha_bacs);sha_bac
+ggsave(filename = "../output/alpha.bac.facet.svg", plot = sha_bac,  width = 10, height = 8, device = "svg")
+```
+
+
+
+# Differential abundance
+
+I am using a Wald test for differential abundance analysis using DeSEQ2
+helper function, `microbiomeMarker`. `ANCOMBC` is a common alternative. Results from these two analyses (`ANCOMBC` versus `DeSEQ2` are very similar. `ANCOMBC` takes a long time to run, so it is helpful to use the other function for initial analyses)
+
+## Fungi
+```{r}
+tax_df <- as.data.frame(tax_table(P.fun.count))
+keep_taxa <- rownames(tax_df)[!is.na(tax_df$Species) & tax_df$Species != ""]
+P_species <- prune_taxa(keep_taxa, P.fun.count)
+
+P.u <- subset_samples(P_species, Seed_Treatment == "untreated")
+P.d <- subset_samples(P_species, Seed_Treatment == "diamide")
+P.f <- subset_samples(P_species, Seed_Treatment == "fungicide")
+P.df <- subset_samples(P_species, Seed_Treatment == "D+F")
+P.nnf <- subset_samples(P_species, Seed_Treatment == "NN+F")
+```
+
+### Chemical treatments compared to control
+
+First, make df ready for analysis
+
+
+Run wald test
+
+```{r, message = F}
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","diamide"))
+d.d<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-diamide')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","fungicide"))
+d.f<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-fungicide')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","D+F"))
+d.df<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-D+F')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","NN+F"))
+d.nnf<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-NN+F')
+
+d.fun <- rbind(d.d, d.f, d.df, d.nnf)
+```
+
+Format df for graph
+
+```{r}
+d.fun$sig <- ifelse(d.fun$padj>0.05, "NS",
+                                       ifelse(d.fun$padj==0.05, "NS",
+                                              ifelse(d.fun$padj<0.05, "sig",NA)))
+d.fun$sig.stage <- paste(d.fun$enrich_group,d.fun$sig)
+d.fun$colors <- ifelse(d.fun$sig=="NS", "NS",
+                        ifelse(d.fun$sig.stage=='untreated sig',"Untreated",
+                               ifelse(d.fun$sig.stage=='diamide sig','Diamide',
+                                      ifelse(d.fun$sig.stage=="D.F sig", "D_F",
+                                             ifelse(d.fun$sig.stage=="NN.F sig", "NN_F",
+                                                    ifelse(d.fun$sig.stage=="fungicide sig", "Fungicide", NA))))))
+d.fun<- arrange(d.fun, -log(padj))
+d.fun$colors <- factor(d.fun$colors, levels=c('Untreated', 'Diamide',"Fungicide", "D_F", "NN_F", 'NS'))
+
+
+d.fun$enrich <- ifelse(d.fun$padj < 0.05, paste(d.fun$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+vol.fun<-ggplot(data=d.fun)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("#e6b917",'#17abe6','#1744e6',"#17e6b9", 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"))+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());vol.fun
+ggsave(filename = "../output/vol.fun.svg", plot = vol.fun,  width = 10, height = 8, device = "svg")
+
+```
+
+### Compare across soil origins within each seed treatment 
+#### Untreated
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year') %>% 
+  mutate(seedtrt = "untreated")
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile_6th_year') %>% 
+  mutate(seedtrt = "untreated")
+
+d.u <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.u$enrich_group<- gsub("X","", d.u$enrich_group)
+d.u$sig <- ifelse(d.u$padj>0.05, "NS",
+                                       ifelse(d.u$padj==0.05, "NS",
+                                              ifelse(d.u$padj<0.05, "sig",NA)))
+d.u$sig.stage <- paste(d.u$enrich_group,d.u$sig)
+d.u$colors <- ifelse(d.u$sig=="NS", "NS",
+                        ifelse(d.u$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.u$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.u$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.u$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.u<- arrange(d.u, -log(padj))
+
+d.u$colors <- factor(d.u$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.u$enrich <- ifelse(d.u$padj < 0.05, paste(d.u$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+vol.fun<-ggplot(data=d.u)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="Untreated")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());vol.fun
+ggsave(filename = "../output/vol.fun.untreated.svg", plot = vol.fun,  width = 10, height = 8, device = "svg")
+
+```
+
+
+#### Diamide
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.d <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.d$enrich_group<- gsub("X","", d.d$enrich_group)
+d.d$sig <- ifelse(d.d$padj>0.05, "NS",
+                                       ifelse(d.d$padj==0.05, "NS",
+                                              ifelse(d.d$padj<0.05, "sig",NA)))
+d.d$sig.stage <- paste(d.d$enrich_group,d.d$sig)
+d.d$colors <- ifelse(d.d$sig=="NS", "NS",
+                        ifelse(d.d$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.d$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.d$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.d$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.d<- arrange(d.d, -log(padj))
+
+d.d$colors <- factor(d.d$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.d$enrich <- ifelse(d.d$padj < 0.05, paste(d.d$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+vol.fun<-ggplot(data=d.d)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="Diamide")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());vol.fun
+ggsave(filename = "../output/vol.fun.diamide.svg", plot = vol.fun,  width = 10, height = 8, device = "svg")
+
+```
+
+#### Fungicide
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.f <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.f$enrich_group<- gsub("X","", d.f$enrich_group)
+d.f$sig <- ifelse(d.f$padj>0.05, "NS",
+                                       ifelse(d.f$padj==0.05, "NS",
+                                              ifelse(d.f$padj<0.05, "sig",NA)))
+d.f$sig.stage <- paste(d.f$enrich_group,d.f$sig)
+d.f$colors <- ifelse(d.f$sig=="NS", "NS",
+                        ifelse(d.f$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.f$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.f$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.f$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.f<- arrange(d.f, -log(padj))
+
+d.f$colors <- factor(d.f$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.f$enrich <- ifelse(d.f$padj < 0.05, paste(d.f$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+vol.fun<-ggplot(data=d.f)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="Fungicide")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());vol.fun
+ggsave(filename = "../output/vol.fun.f.svg", plot = vol.fun,  width = 10, height = 8, device = "svg")
+
+```
+
+
+
+
+
+
+
+#### D&F
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.df <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.df$enrich_group<- gsub("X","", d.df$enrich_group)
+d.df$sig <- ifelse(d.df$padj>0.05, "NS",
+                                       ifelse(d.df$padj==0.05, "NS",
+                                              ifelse(d.df$padj<0.05, "sig",NA)))
+d.df$sig.stage <- paste(d.df$enrich_group,d.df$sig)
+d.df$colors <- ifelse(d.df$sig=="NS", "NS",
+                        ifelse(d.df$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.df$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.df$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.df$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.df<- arrange(d.df, -log(padj))
+
+d.df$colors <- factor(d.df$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.df$enrich <- ifelse(d.df$padj < 0.05, paste(d.df$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+vol.fun<-ggplot(data=d.df)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="D&F")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());vol.fun
+ggsave(filename = "../output/vol.fun.df.svg", plot = vol.fun,  width = 10, height = 8, device = "svg")
+
+```
+
+
+#### NN&F
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.nnf <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.nnf$enrich_group<- gsub("X","", d.nnf$enrich_group)
+d.nnf$sig <- ifelse(d.nnf$padj>0.05, "NS",
+                                       ifelse(d.nnf$padj==0.05, "NS",
+                                              ifelse(d.nnf$padj<0.05, "sig",NA)))
+d.nnf$sig.stage <- paste(d.nnf$enrich_group,d.nnf$sig)
+d.nnf$colors <- ifelse(d.nnf$sig=="NS", "NS",
+                        ifelse(d.nnf$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.nnf$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.nnf$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.nnf$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.nnf<- arrange(d.nnf, -log(padj))
+
+d.nnf$colors <- factor(d.nnf$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.nnf$enrich <- ifelse(d.nnf$padj < 0.05, paste(d.nnf$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+vol.fun<-ggplot(data=d.nnf)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="NNF")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());vol.fun
+ggsave(filename = "../output/vol.fun.nnf.svg", plot = vol.fun,  width = 10, height = 8, device = "svg")
+
+```
+
+
+
+
+
+
+## Bacteria
+
+prep df for analysis
+
+```{r}
+tax_df <- as.data.frame(tax_table(P.bac.count))
+keep_taxa <- rownames(tax_df)[!is.na(tax_df$Species) & tax_df$Species != ""]
+P_species <- prune_taxa(keep_taxa, P.bac.count)
+
+P.u <- subset_samples(P_species, Seed_Treatment == "untreated")
+P.d <- subset_samples(P_species, Seed_Treatment == "diamide")
+P.f <- subset_samples(P_species, Seed_Treatment == "fungicide")
+P.df <- subset_samples(P_species, Seed_Treatment == "D+F")
+P.nnf <- subset_samples(P_species, Seed_Treatment == "NN+F")
+```
+
+### Chemical treatments compared to control
+Run Wald test
+
+```{r, message = F}
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","diamide"))
+d.d<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-diamide')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","fungicide"))
+d.f<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-fungicide')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","D+F"))
+d.df<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-D+F')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P_species, 
+  group="Seed_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("untreated","NN+F"))
+d.nnf<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'untreated-NN+F')
+
+d.bac <- rbind(d.d, d.f, d.df, d.nnf)
+```
+
+Make df ready for figure
+
+```{r}
+d.bac$sig <- ifelse(d.bac$padj>0.05, "NS",
+                                       ifelse(d.bac$padj==0.05, "NS",
+                                              ifelse(d.bac$padj<0.05, "sig",NA)))
+d.bac$sig.stage <- paste(d.bac$enrich_group,d.bac$sig)
+d.bac$colors <- ifelse(d.bac$sig=="NS", "NS",
+                        ifelse(d.bac$sig.stage=='untreated sig',"Untreated",
+                               ifelse(d.bac$sig.stage=='diamide sig','Diamide',
+                                      ifelse(d.bac$sig.stage=="D.F sig", "D_F",
+                                             ifelse(d.bac$sig.stage=="NN.F sig", "NN_F",
+                                                    ifelse(d.bac$sig.stage=="fungicide sig", "Fungicide", NA))))))
+d.bac<- arrange(d.bac, -log(padj))
+d.bac$colors <- factor(d.bac$colors, levels=c('Untreated', 'Diamide',"Fungicide", "D_F", "NN_F", 'NS'))
+
+
+d.bac$enrich <- ifelse(d.bac$padj < 0.05, paste(d.bac$feature), NA)
+```
+
+Make figure
+
+```{r, warning=F, out.width="100%"}
+vol.bac<-ggplot(data=d.bac)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("#e6b917",'#17abe6','#1744e6',"#17e6b9","#17e62c", 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"))+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic", size = 3)+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());vol.bac
+ggsave(filename = "../output/vol.bac.svg", plot = vol.bac,  width = 10, height = 8, device = "svg")
+
+```
+
+### Compare across soil origins within each seed treatment 
+#### Untreated
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year') %>% 
+  mutate(seedtrt = "untreated")
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') %>% 
+  mutate(seedtrt = "untreated")
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.u, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile_6th_year') %>% 
+  mutate(seedtrt = "untreated")
+
+d.u <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.u$enrich_group<- gsub("X","", d.u$enrich_group)
+d.u$sig <- ifelse(d.u$padj>0.05, "NS",
+                                       ifelse(d.u$padj==0.05, "NS",
+                                              ifelse(d.u$padj<0.05, "sig",NA)))
+d.u$sig.stage <- paste(d.u$enrich_group,d.u$sig)
+d.u$colors <- ifelse(d.u$sig=="NS", "NS",
+                        ifelse(d.u$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.u$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.u$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.u$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.u<- arrange(d.u, -log(padj))
+
+d.u$colors <- factor(d.u$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.u$enrich <- ifelse(d.u$padj < 0.05, paste(d.u$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+p<-ggplot(data=d.u)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="Untreated")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());p
+ggsave(filename = "../output/vol.bac.untreated.svg", plot = p,  width = 10, height = 8, device = "svg")
+
+```
+
+
+#### Diamide
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year')
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.d, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.d <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.d$enrich_group<- gsub("X","", d.d$enrich_group)
+d.d$sig <- ifelse(d.d$padj>0.05, "NS",
+                                       ifelse(d.d$padj==0.05, "NS",
+                                              ifelse(d.d$padj<0.05, "sig",NA)))
+d.d$sig.stage <- paste(d.d$enrich_group,d.d$sig)
+d.d$colors <- ifelse(d.d$sig=="NS", "NS",
+                        ifelse(d.d$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.d$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.d$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.d$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.d<- arrange(d.d, -log(padj))
+
+d.d$colors <- factor(d.d$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.d$enrich <- ifelse(d.d$padj < 0.05, paste(d.d$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+p<-ggplot(data=d.d)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="Diamide")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());p
+ggsave(filename = "../output/vol.bac.diamide.svg", plot = p,  width = 10, height = 8, device = "svg")
+
+```
+
+#### Fungicide
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.f, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.f <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.f$enrich_group<- gsub("X","", d.f$enrich_group)
+d.f$sig <- ifelse(d.f$padj>0.05, "NS",
+                                       ifelse(d.f$padj==0.05, "NS",
+                                              ifelse(d.f$padj<0.05, "sig",NA)))
+d.f$sig.stage <- paste(d.f$enrich_group,d.f$sig)
+d.f$colors <- ifelse(d.f$sig=="NS", "NS",
+                        ifelse(d.f$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.f$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.f$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.f$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.f<- arrange(d.f, -log(padj))
+
+d.f$colors <- factor(d.f$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.f$enrich <- ifelse(d.f$padj < 0.05, paste(d.f$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+p<-ggplot(data=d.f)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="Fungicide")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());p
+ggsave(filename = "../output/vol.bac.f.svg", plot = p,  width = 10, height = 8, device = "svg")
+
+```
+
+
+
+#### D&F
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.df, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.df <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.df$enrich_group<- gsub("X","", d.df$enrich_group)
+d.df$sig <- ifelse(d.df$padj>0.05, "NS",
+                                       ifelse(d.df$padj==0.05, "NS",
+                                              ifelse(d.df$padj<0.05, "sig",NA)))
+d.df$sig.stage <- paste(d.df$enrich_group,d.df$sig)
+d.df$colors <- ifelse(d.df$sig=="NS", "NS",
+                        ifelse(d.df$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.df$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.df$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.df$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.df<- arrange(d.df, -log(padj))
+
+d.df$colors <- factor(d.df$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.df$enrich <- ifelse(d.df$padj < 0.05, paste(d.df$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+p<-ggplot(data=d.df)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="D&F")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());p
+ggsave(filename = "../output/vol.bac.df.svg", plot = p,  width = 10, height = 8, device = "svg")
+
+```
+
+
+#### NN&F
+Run wald test
+```{r}
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","3rd_year_ag"))
+d.13<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","6th_year_succ"))
+d.16<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '1st_year-6th_year')
+
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("1st_year_succ","Sterile"))
+d.1s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-1st_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","6th_year_succ"))
+d.36<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = '3rd_year-6th_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("3rd_year_ag","Sterile"))
+d.3s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-3rd_year') 
+
+out.glom <- microbiomeMarker::run_deseq2(
+  P.nnf, 
+  group="Soil_Treatment",
+  taxa_rank="Species",
+  norm="RLE",
+  transform="identity",
+  p_adjust='fdr', 
+  pvalue_cutoff=1,
+  contrast=c("6th_year_succ","Sterile"))
+d.6s<-data.frame(microbiomeMarker::marker_table(out.glom)) %>% 
+  mutate(., Contrast = 'Sterile-6th_year')
+
+d.nnf <- rbind(d.13, d.16, d.1s, d.36, d.3s, d.6s)
+```
+
+Format df for graph
+
+```{r}
+d.nnf$enrich_group<- gsub("X","", d.nnf$enrich_group)
+d.nnf$sig <- ifelse(d.nnf$padj>0.05, "NS",
+                                       ifelse(d.nnf$padj==0.05, "NS",
+                                              ifelse(d.nnf$padj<0.05, "sig",NA)))
+d.nnf$sig.stage <- paste(d.nnf$enrich_group,d.nnf$sig)
+d.nnf$colors <- ifelse(d.nnf$sig=="NS", "NS",
+                        ifelse(d.nnf$sig.stage=='Sterile sig',"Sterile",
+                               ifelse(d.nnf$sig.stage=='1st_year_succ sig','1st_year_succ',
+                                      ifelse(d.nnf$sig.stage=="3rd_year_ag sig", "3rd_year_ag",
+                                             ifelse(d.nnf$sig.stage=="6th_year_succ sig", "6th_year_succ",NA)))))
+d.nnf<- arrange(d.nnf, -log(padj))
+
+d.nnf$colors <- factor(d.nnf$colors, levels=c('1st_year_succ', '3rd_year_ag',"6th_year_succ", "Sterile", 'NS'))
+
+
+d.nnf$enrich <- ifelse(d.nnf$padj < 0.05, paste(d.nnf$feature), NA)
+```
+
+Make volcano plot
+
+```{r, warning=F, out.width="100%"}
+p<-ggplot(data=d.nnf)+
+  geom_point(alpha=0.85,mapping= aes(
+    fill=colors, x=ef_logFC,y=-log(padj)),
+    size=5,color='black',pch=21) +
+  scale_fill_manual(values = c("firebrick4",'chocolate','khaki3','chartreuse4', 'gray'))+
+  theme_classic()+
+  labs(y=expression("-log"["10"] ~ "p" ["adj"]), 
+       x=expression("log"["2"]~"Fold Change"),
+       title="NNF")+
+  geom_text(aes(label = enrich,x=ef_logFC,y=-log(padj)),hjust=.5, vjust = -.7,fontface="italic")+
+  facet_wrap(~Contrast, nrow=2)+
+  theme(axis.text=element_text(size=10, colour = "black"), 
+        axis.line = element_line(colour = "black"),
+        legend.position="right",
+        legend.title = element_blank());p
+ggsave(filename = "../output/vol.bac.nnf.svg", plot = p,  width = 10, height = 8, device = "svg")
+
+```
+
+
+
+# FunGUILD
+
+## Read in data.  
+
+We also will format the dataframe to show primary categorization (the values wihtin the vertical lines in the Guild column). This will reduce the number of Guilds. We will include only values with high confidence ranking (i.e., omit "Possible").  
+
+```{r}
+d.fun <- read.csv("../data/fun.otu.guilds.csv")
+
+d.fun.sub <- filter(d.fun, Confidence.Ranking == "Probable" | Confidence.Ranking == "Highly Probable") %>% 
+  mutate(.,cleaned_col = str_extract(Guild, "(?<=\\|)[^|]+(?=\\|)"))
+
+d.fun.sub$Guild_Primary <- ifelse(is.na(d.fun.sub$cleaned_col), paste(d.fun.sub$Guild), paste(d.fun.sub$cleaned_col))
+```
+
+Here, we add in the metadata (fun guild output is only OTU numbers. We will link this our sample data)
+```{r}
+d.left <- dplyr::select(d.fun.sub, OTU:MMD328)
+d.right <- dplyr::select(d.fun.sub, OTU,taxonomy:Guild_Primary)
+
+d.sub <- pivot_longer(d.left, cols = MMD210:MMD328, names_to = "IMR_Sample", values_to = "Count")
+df<-inner_join(d.sub,d.right, by = "OTU")
+
+meta <- read.csv("../data/IMR_Metadata.csv")
+d<- inner_join(meta,df, by = "IMR_Sample")
+```
+
+
+We also want abundance data. That is what this code chunk will read in. 
+```{r}
+P.rel <- readRDS("../data/P.fun.rel.RDS")
+p.d<-psmelt(P.rel)
+p.d <- dplyr::select(p.d, OTU, IMR_Sample, Abundance, Phylum)
+
+d.all <- inner_join(p.d,d, by = c("IMR_Sample","OTU"))
+```
+
+This summarizes our df to make graphing easier.
+We also will sort the guilds we identified to make interpretation easier.
+
+```{r}
+d.sum1 <- summarize(group_by(d.all, Guild_Primary, Seed_Treatment, Soil_Treatment, IMR_Sample),
+                   n=n(),
+                   sum1=sum(Abundance)) 
+d.sum2 <- summarize(group_by(d.sum1, Guild_Primary, Seed_Treatment, Soil_Treatment),
+                   n=n(),
+                   mean1=mean(sum1)) 
+
+
+d.sum2$Guild_Primary <- factor(d.sum2$Guild_Primary, levels=c(
+  "Arbuscular Mycorrhizal", "Ectomycorrhizal", #Mycorrhizal 
+  "Dung Saprotroph","Plant Saprotroph", "Pollen Saprotroph", "Wood Saprotroph", "Plant Saprotroph-Wood Saprotroph", "Undefined Saprotroph-Wood Saprotroph","Dung Saprotroph-Plant Saprotroph", "Dung Saprotroph-Plant Saprotroph-Wood Saprotroph", "Dung Saprotroph-Soil Saprotroph", "Dung Saprotroph-Soil Saprotroph-Wood Saprotroph", "Undefined Saprotroph","Lichenized", "Lichenized-Undefined Saprotroph",  #Saprotroph
+  "Animal Symbiotroph", "Undefined Symbiotroph", # SYmbiotroph
+  "Epiphyte", "Epiphyte-Undefined Saprotroph", #Epiphyte 
+  "Endophyte", #Endophyte 
+  "Algal Parasite", "Animal Parasite","Fungal Parasite", "Lichen Parasite", "Lichen Parasite-Lichenized",  #Parasite
+  "Insect Pathogen", "Plant Pathogen","Endophyte-Insect Pathogen", "Undefined Pathogen", #Pathogen 
+  "Plant Pathogen-Wood Saprotroph", "Plant Pathogen-Undefined Saprotroph","Plant Pathogen-Undefined Parasite-Undefined Saprotroph","Lichen Parasite-Wood Saprotroph", "Fungal Parasite-Wood Saprotroph", "Fungal Parasite-Plant Pathogen-Plant Saprotroph","Ectomycorrhizal-Fungal Parasite-Plant Pathogen-Wood Saprotroph" , "Dung Saprotroph-Endophyte-Plant Pathogen-Undefined Saprotroph", "Animal Pathogen-Undefined Saprotroph", "Animal Pathogen-Fungal Parasite-Undefined Saprotroph", "Algal Parasite-Bryophyte Parasite-Fungal Parasite-Undefined Saprotroph"  #Pathogen/parasite&Saprotroph
+))
+```
+
+## Generate figure
+
+```{r}
+p<- ggplot(aes(x=Seed_Treatment, y=mean1, fill = Guild_Primary), data = d.sum2) +
+  geom_col() +
+  scale_fill_manual(values = c('#9E0142','#D53E4F', #Mycorrhizal
+                               '#BCD6FB','#B8D5FF', "#8ABBFF", "#5CA0FF", "#2E85FF","#1A73F0","#006AFF","#0D59C5","#0057D1","#0044A3","#003175","#001E47","#000B1A", #Saprotroph
+                               "#CACD04", "#9DA003", #Symbiotroph
+                               "#11FADF", "#04CDB5", #Epiphyte
+                               "#B1419E",#Endophyte
+                               "#FDC28C","#FCAB5F","#FB9332","#FA8211","#CD6504", #Parasite
+                               "#FF3F2E", "#FF1500", "#D11100", "#A30E00", #Pathogen
+                               "#C6F1C8", "#BCFBBD","#91F892", "#66F568","#3AF23E", "#1AF01E","#0DC510", "#0A990C","#076E09", "#044305","#021802"#Pathogen/parasote&saprotroph
+                               ))+
+  theme_classic()+
+  facet_wrap(~Soil_Treatment, scales="free")+
+  labs(y="Relative Abundance of FunGUILD Classified Microbes")+
+  theme(legend.title = element_blank(),
+        legend.position = 'right',
+        axis.text = element_text(color='black'),
+        axis.title.x = element_blank());p
+
+grobs <- ggplotGrob(p)$grobs
+legend <- grobs[[which(sapply(grobs, function(x) x$name) == "guide-box")]]
+
+
+#####
+
+p.nolegend<- ggplot(aes(x=Seed_Treatment, y=mean1, fill = Guild_Primary), data = d.sum2) +
+  geom_col() +
+  scale_fill_manual(values = c('#9E0142','#D53E4F', #Mycorrhizal
+                               '#BCD6FB','#B8D5FF', "#8ABBFF", "#5CA0FF", "#2E85FF","#1A73F0","#006AFF","#0D59C5","#0057D1","#0044A3","#003175","#001E47","#000B1A", #Saprotroph
+                               "#CACD04", "#9DA003", #Symbiotroph
+                               "#11FADF", "#04CDB5", #Epiphyte 
+                               "#B1419E",#Endophyte
+                               "#FDC28C","#FCAB5F","#FB9332","#FA8211","#CD6504", #Parasite
+                               "#FF3F2E", "#FF1500", "#D11100", "#A30E00", #Pathogen
+                               "#C6F1C8", "#BCFBBD","#91F892", "#66F568","#3AF23E", "#1AF01E","#0DC510", "#0A990C","#076E09", "#044305","#021802"#Pathogen/parasote&saprotroph
+                               ))+
+  theme_classic()+
+  facet_wrap(~Soil_Treatment, scales="free")+
+  labs(y="Relative Abundance of FunGUILD Classified Microbes")+
+  theme(legend.title = element_blank(),
+        legend.position = 'none',
+        axis.text = element_text(color='black'),
+        axis.title.x = element_blank());p.nolegend
+
+
+
+
+ggsave(filename = "../output/funguildnolegend.svg", plot = p.nolegend,  width = 10, height = 8, device = "svg")
+```
+
+# Chord diagram 
+
+## Bacteria 
+
+### Manage data 
+```{r, message = F}
+P.bac.count <- readRDS("../Data/P.bac.count.RDS")
+
+
+
+rank <- 'Species'
+P.glom <- tax_glom(P.bac.count, taxrank=rank)
+tax_table(P.glom) <- tax_table(P.glom)[,1:7]
+taxa_names(P.glom) <- tax_table(P.glom)[,'Species']
+
+dataset <- phyloseq2meco(P.glom)
+dataset
+
+dataset$tidy_dataset()
+dataset$sample_sums() %>% range
+dataset$cal_abund()
+dataset$save_abund(dirpath = "taxa_abund")
+```
+
+
+```{r, message = F}
+year1 <- clone(dataset)
+year1$sample_table <- subset(year1$sample_table, Soil_Treatment == "1st_year_succ")
+year1$tidy_dataset()
+year1
+
+year3 <- clone(dataset)
+year3$sample_table <- subset(year3$sample_table, Soil_Treatment == "3rd_year_ag")
+year3$tidy_dataset()
+year3
+
+year6 <- clone(dataset)
+year6$sample_table <- subset(year6$sample_table, Soil_Treatment == "6th_year_succ")
+year6$tidy_dataset()
+year6
+
+
+sterile <- clone(dataset)
+sterile$sample_table <- subset(sterile$sample_table, Soil_Treatment == "Sterile")
+sterile$tidy_dataset()
+sterile
+
+```
+
+
+
+### Generate network for whole dataset
+
+
+```{r, message = F}
+n1 <- trans_network$new(dataset = year1, cor_method = "spearman", filter_thres = 0.001)
+n1$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n1$cal_sum_links(taxa_level = "Phylum")
+n1$cal_module(method = "cluster_fast_greedy")
+n1$save_network(filepath = "../data/bac.year1.gexf")
+```
+
+```{r, message = F}
+n3 <- trans_network$new(dataset = year3, cor_method = "spearman", filter_thres = 0.001)
+n3$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n3$cal_sum_links(taxa_level = "Phylum")
+n3$cal_module(method = "cluster_fast_greedy")
+n3$save_network(filepath = "../data/bac.year3.gexf")
+```
+
+```{r, message = F}
+n6 <- trans_network$new(dataset = year6, cor_method = "spearman", filter_thres = 0.001)
+n6$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n6$cal_sum_links(taxa_level = "Phylum")
+n6$cal_module(method = "cluster_fast_greedy")
+n6$save_network(filepath = "../data/bac.year6.gexf")
+```
+
+```{r, message = F}
+ns <- trans_network$new(dataset = sterile, cor_method = "spearman", filter_thres = 0.001)
+ns$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+ns$cal_sum_links(taxa_level = "Phylum")
+ns$cal_module(method = "cluster_fast_greedy")
+ns$save_network(filepath = "../data/bac.yearsterile.gexf")
+```
+
+
+### Generate chord diagrams  
+
+1st year successions
+
+```{r message = F, out.width="50%"}
+n1$cal_sum_links(taxa_level = "Phylum")
+p1<-n1$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p1
+```
+
+3rd year ag
+```{r message = F, out.width="50%"}
+n3$cal_sum_links(taxa_level = "Phylum")
+p3<-n3$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p3
+```
+
+6th year succession
+```{r message = F, out.width="50%"}
+n6$cal_sum_links(taxa_level = "Phylum")
+p6<-n6$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p6
+```
+
+Sterile 
+
+```{r message = F, out.width="50%"}
+ns$cal_sum_links(taxa_level = "Phylum")
+ps<-ns$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));ps
+
+
+```
+
+
+
+## Fungi 
+
+### Manage data 
+```{r, message = F}
+P.fun.count <- readRDS("../Data/P.fun.count.RDS")
+
+
+
+rank <- 'Species'
+P.glom <- tax_glom(P.fun.count, taxrank=rank)
+tax_table(P.glom) <- tax_table(P.glom)[,1:7]
+taxa_names(P.glom) <- tax_table(P.glom)[,'Species']
+
+dataset <- phyloseq2meco(P.glom)
+dataset
+
+dataset$tidy_dataset()
+dataset$sample_sums() %>% range
+dataset$cal_abund()
+dataset$save_abund(dirpath = "taxa_abund")
+```
+
+
+```{r, message = F}
+year1 <- clone(dataset)
+year1$sample_table <- subset(year1$sample_table, Soil_Treatment == "1st_year_succ")
+year1$tidy_dataset()
+year1
+
+year3 <- clone(dataset)
+year3$sample_table <- subset(year3$sample_table, Soil_Treatment == "3rd_year_ag")
+year3$tidy_dataset()
+year3
+
+year6 <- clone(dataset)
+year6$sample_table <- subset(year6$sample_table, Soil_Treatment == "6th_year_succ")
+year6$tidy_dataset()
+year6
+
+
+sterile <- clone(dataset)
+sterile$sample_table <- subset(sterile$sample_table, Soil_Treatment == "Sterile")
+sterile$tidy_dataset()
+sterile
+
+```
+
+
+
+### Generate network for whole dataset
+
+
+```{r, message = F}
+n1 <- trans_network$new(dataset = year1, cor_method = "spearman", filter_thres = 0.001)
+n1$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n1$cal_sum_links(taxa_level = "Phylum")
+n1$cal_module(method = "cluster_fast_greedy")
+n1$save_network(filepath = "../data/fun.year1.gexf")
+```
+
+```{r, message = F}
+n3 <- trans_network$new(dataset = year3, cor_method = "spearman", filter_thres = 0.001)
+n3$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n3$cal_sum_links(taxa_level = "Phylum")
+n3$cal_module(method = "cluster_fast_greedy")
+n3$save_network(filepath = "../data/fun.year3.gexf")
+```
+
+```{r, message = F}
+n6 <- trans_network$new(dataset = year6, cor_method = "spearman", filter_thres = 0.001)
+n6$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+n6$cal_sum_links(taxa_level = "Phylum")
+n6$cal_module(method = "cluster_fast_greedy")
+n6$save_network(filepath = "../data/fun.year6.gexf")
+```
+
+```{r, message = F}
+ns <- trans_network$new(dataset = sterile, cor_method = "spearman", filter_thres = 0.001)
+#ns$cal_network(COR_p_thres = 0.01, COR_p_adjust = "fdr", COR_optimization = TRUE)
+#Cannot calculate network as all correlation coefficients larger than COR_cut parameter are not significant under the 0.01 p threshold
+
+```
+
+
+### Generate chord diagrams  
+
+1st year successions
+
+```{r message = F, out.width="50%"}
+n1$cal_sum_links(taxa_level = "Order")
+p1<-n1$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p1
+```
+
+3rd year ag
+```{r message = F, out.width="50%"}
+n3$cal_sum_links(taxa_level = "Order")
+p3<-n3$plot_sum_links(plot_pos = TRUE, plot_num = 10, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p3
+```
+
+6th year succession
+```{r message = F, out.width="50%"}
+n6$cal_sum_links(taxa_level = "Species")
+p6<-n6$plot_sum_links(plot_pos = TRUE, color_values  = c('#CE2020', '#660066','#bcefff','#E87A4E','#CE20C8','#7720CE','#202CCE','#20CE20','#20B7CE','#20CE89'));p6
+```
+
